@@ -56,8 +56,6 @@ RSpec.describe Metaschema do
             encoding: "utf-8",
           )
 
-          # Processing instructions (xml-model, xml-stylesheet) are preserved
-          # by moxml, so the original is compared as-is.
           expect(generated).to be_xml_equivalent_to(xml_string)
         end
       end
