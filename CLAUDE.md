@@ -33,7 +33,7 @@ bundle exec rake build
 
 ## Architecture
 
-The gem uses **lutaml-model** with **Nokogiri** for XML serialization/deserialization. All model classes inherit from `Lutaml::Model::Serializable`.
+The gem uses **lutaml** with **Nokogiri** for XML serialization/deserialization. All model classes inherit from `Lutaml::Model::Serializable`.
 
 ### Entry Point
 
@@ -52,7 +52,7 @@ The `lib/metaschema/` directory contains ~74 type classes. Key patterns:
 - **Constraint types** (e.g., `DefineAssemblyConstraintsType`, `AllowedValuesType`) - Validation constraints
 - **Value types** (e.g., `MarkupLineDatatype`, `FormalName`) - Simple value wrappers
 
-Each type class uses the lutaml-model XML DSL:
+Each type class uses the lutaml XML DSL:
 ```ruby
 xml do
   element "ElementName"
