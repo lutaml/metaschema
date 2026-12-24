@@ -162,7 +162,7 @@ Mapping markup to and from Markdown is follow-up work.
 
 === Dependencies
 
-* `lutaml-model ~> 0.8.0` — serialization framework
+* `lutaml ~> 0.8.0` — serialization framework
 * `moxml >= 0.1.15` — XML adapter (uses `namespace_validation_mode=` API)
 
 
