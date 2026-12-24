@@ -284,7 +284,7 @@ module Metaschema
                 @scalar_collection = collection
 
                 # A scalar nested in a parent reaches the field class through
-                # .cast, not of_json; lutaml-model only honours a .cast defined
+                # .cast, not of_json; lutaml only honours a .cast defined
                 # on the class itself, so it is defined here, not on Base.
                 define_singleton_method(:cast) do |value|
                   if scalar_content?(value) && !value.nil? && !value.is_a?(self)
@@ -466,7 +466,7 @@ module Metaschema
       end
       return nil unless kv_map
 
-      # lutaml-model 0.8.56+ stores key-value rules as per-key arrays
+      # lutaml 0.8.56+ stores key-value rules as per-key arrays
       # (when_attribute partitions share a wire key); the public `mappings`
       # reader returns the flattened rules.
       mappings = kv_map.mappings

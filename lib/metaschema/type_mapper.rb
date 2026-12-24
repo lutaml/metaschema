@@ -69,7 +69,7 @@ module Metaschema
         JSON_VALUE_KEY[as_type.to_s] || "STRVALUE"
       end
 
-      # Register format-specific serializers for types that lutaml-model
+      # Register format-specific serializers for types that lutaml
       # doesn't handle correctly out of the box.
       def register_serializers!
         # Decimal JSON — BigDecimal#to_s defaults to scientific
