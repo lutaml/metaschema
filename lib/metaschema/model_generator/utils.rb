@@ -36,7 +36,7 @@ module Metaschema
         model
       end
 
-      # Check if an object is a lutaml-model Serializable subclass.
+      # Check if an object is a lutaml Serializable subclass.
       def self.model?(object)
         object.is_a?(Class) && object.include?(Lutaml::Model::Serialize)
       end
