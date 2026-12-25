@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Metaschema
-  VERSION = "0.2.8"
+  VERSION = "0.2.9"
 
   class << self
     # Git revision of this checkout, for stamping generated source so a
