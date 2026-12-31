@@ -16,22 +16,12 @@ module Metaschema
 
       validate_allowed_values(instance, constraint_def)
       validate_matches(instance, constraint_def)
-      if constraint_def.respond_to?(:has_cardinality)
-        validate_has_cardinality(instance,
-                                 constraint_def)
+      if constraint_def.is_a?(DefineAssemblyConstraintsType)
+        validate_has_cardinality(instance, constraint_def)
+        validate_is_unique(instance, constraint_def)
       end
-      if constraint_def.respond_to?(:is_unique)
-        validate_is_unique(instance,
-                           constraint_def)
-      end
-      if constraint_def.respond_to?(:expect)
-        validate_expect(instance,
-                        constraint_def)
-      end
-      if constraint_def.respond_to?(:index_has_key)
-        validate_index_has_key(instance,
-                               constraint_def)
-      end
+      validate_expect(instance, constraint_def)
+      validate_index_has_key(instance, constraint_def)
 
       @errors
     end
@@ -43,26 +33,52 @@ module Metaschema
 
       if instance.is_a?(Lutaml::Model::Serializable)
         # Validate this instance's own constraints
-        if instance.respond_to?(:validate_constraints)
+        if instance.class.method_defined?(:validate_constraints)
           errors.concat(instance.validate_constraints)
         end
 
         # Validate occurrence constraints (min/max-occurs)
-        if instance.respond_to?(:validate_occurrences)
+        if instance.class.method_defined?(:validate_occurrences)
           errors.concat(instance.validate_occurrences)
         end
 
         # Recurse into all attribute values
         instance.class.attributes.each_key do |attr_name|
-          value = instance.send(attr_name)
+          value = instance.public_send(attr_name)
           next if value.nil?
 
           if value.is_a?(Array)
-            value.each { |v| errors.concat(validate_tree(v)) if v.is_a?(Lutaml::Model::Serializable) }
+            value.each do |item|
+              next unless item.is_a?(Lutaml::Model::Serializable)
+
+              errors.concat(validate_tree(item))
+            end
           elsif value.is_a?(Lutaml::Model::Serializable)
             errors.concat(validate_tree(value))
           end
         end
+      end
+
+      errors
+    end
+
+    # Validates flag-level constraints attached to a generated class.
+    # flag_constraints maps the flag's wire name to its constraint definition.
+    def validate_flag_constraints(instance, flag_constraints)
+      errors = []
+      return errors unless flag_constraints && !flag_constraints.empty?
+      return errors unless instance.is_a?(Lutaml::Model::Serializable)
+
+      flag_constraints.each do |flag_name, constraint_def|
+        next unless constraint_def
+
+        sym = flag_attribute_name(instance, flag_name)
+        next unless sym
+
+        value = instance.public_send(sym)
+        next if value.nil?
+
+        errors.concat(self.class.new.validate(value, constraint_def))
       end
 
       errors
@@ -75,7 +91,7 @@ module Metaschema
     def validate_allowed_values(instance, constraint_def)
       constraints = Array(constraint_def.allowed_values)
       constraints.each do |c|
-        target = c.target || "."
+        target = constraint_target(c)
         values = resolve_target_values(instance, target)
         allowed = Array(c.enum).filter_map(&:value)
         allow_other = c.allow_other == "yes"
@@ -101,7 +117,7 @@ module Metaschema
     def validate_matches(instance, constraint_def)
       constraints = Array(constraint_def.matches)
       constraints.each do |c|
-        target = c.target || "."
+        target = constraint_target(c)
         values = resolve_target_values(instance, target)
         level = c.level || "ERROR"
 
@@ -136,7 +152,7 @@ module Metaschema
     def validate_has_cardinality(instance, constraint_def)
       constraints = Array(constraint_def.has_cardinality)
       constraints.each do |c|
-        target = c.target || "."
+        target = constraint_target(c)
         level = c.level || "ERROR"
         count = count_target_items(instance, target)
 
@@ -165,7 +181,7 @@ module Metaschema
     def validate_is_unique(instance, constraint_def)
       constraints = Array(constraint_def.is_unique)
       constraints.each do |c|
-        target = c.target || "."
+        target = constraint_target(c)
         level = c.level || "ERROR"
         key_fields = Array(c.key_field).map(&:target)
 
@@ -179,7 +195,7 @@ module Metaschema
                   extract_value(item)
                 else
                   key_fields.map do |kf|
-                    resolve_flag_value(item, kf)
+                    resolve_target_values(item, kf).first
                   end
                 end
           key_str = Array(key).join("|")
@@ -222,10 +238,29 @@ module Metaschema
 
     # ── Target Resolution ────────────────────────────────────────────
 
+    def constraint_target(constraint)
+      return "." unless constraint.is_a?(TargetedAllowedValuesConstraintType) ||
+        constraint.is_a?(TargetedMatchesConstraintType) ||
+        constraint.is_a?(TargetedExpectConstraintType) ||
+        constraint.is_a?(TargetedHasCardinalityConstraintType) ||
+        constraint.is_a?(TargetedIndexConstraintType) ||
+        constraint.is_a?(TargetedIndexHasKeyConstraintType) ||
+        constraint.is_a?(TargetedKeyConstraintType)
+
+      target = constraint.target
+      target.nil? || target.empty? ? "." : target
+    end
+
     # Resolve a Metaschema target expression to values from an instance.
     # Delegates to MetapathEvaluator for complex expressions.
     def resolve_target_values(instance, target)
       return [extract_value(instance)] if target == "."
+
+      if simple_union_target?(target)
+        return target.split("|").flat_map do |part|
+          resolve_target_values(instance, part.strip)
+        end
+      end
 
       # Use MetapathEvaluator for complex patterns
       if complex_target?(target)
@@ -254,6 +289,10 @@ module Metaschema
       [resolve_child_value(instance, target)]
     end
 
+    def simple_union_target?(target)
+      target.include?("|") && !target.include?("[") && !target.include?("(")
+    end
+
     # Determine if a target expression requires MetapathEvaluator.
     def complex_target?(target)
       target.include?("has-oscal-namespace") ||
@@ -267,13 +306,17 @@ module Metaschema
 
     # Count items at a target path (for cardinality checks).
     def count_target_items(instance, target)
+      if simple_union_target?(target)
+        return target.split("|").sum do |part|
+          count_target_items(instance, part.strip)
+        end
+      end
+
       if complex_target?(target)
         evaluator = MetapathEvaluator.new(instance)
         items = evaluator.resolve_collection(target)
         return items.compact.length
       end
-
-      return 1 unless target.include?("/") || target.start_with?(".")
 
       # Handle conditional paths like ".[@type='quatrain']/line"
       if target.start_with?(".[@") && target.include?("]/")
@@ -296,12 +339,24 @@ module Metaschema
         return values.length
       end
 
-      0
+      sym = target.gsub("-", "_").to_sym
+      child = get_child(instance, sym)
+      case child
+      when Array then child.length
+      when nil then 0
+      else 1
+      end
     end
 
     # Resolve a collection of items at a target path (for uniqueness checks).
     def resolve_target_collection(instance, target)
       return [instance] if target == "."
+
+      if simple_union_target?(target)
+        return target.split("|").flat_map do |part|
+          resolve_target_collection(instance, part.strip)
+        end
+      end
 
       if complex_target?(target)
         evaluator = MetapathEvaluator.new(instance)
@@ -318,12 +373,10 @@ module Metaschema
 
     def extract_value(item)
       return item unless item.is_a?(Lutaml::Model::Serializable)
+      return item unless item.class.attributes.key?(:content)
 
-      # Try common value attributes
-      if item.respond_to?(:content)
-        val = item.content
-        return val unless using_default?(item, :content)
-      end
+      val = item.content
+      return val unless using_default?(item, :content)
 
       item
     end
@@ -331,10 +384,10 @@ module Metaschema
     def resolve_flag_value(instance, flag_name)
       return instance unless instance.is_a?(Lutaml::Model::Serializable)
 
-      sym = flag_name.to_s.gsub("-", "_").to_sym
-      return instance.send(sym) if instance.respond_to?(sym)
+      sym = flag_attribute_name(instance, flag_name)
+      return nil unless sym
 
-      nil
+      instance.public_send(sym)
     end
 
     def resolve_child_value(instance, child_name)
@@ -345,6 +398,14 @@ module Metaschema
       return extract_value(child) if child
 
       nil
+    end
+
+    def flag_attribute_name(instance, flag_name)
+      sym = flag_name.to_s.tr("-", "_").to_sym
+      return sym if instance.class.attributes.key?(sym)
+
+      fallback = :"#{sym}_attr"
+      instance.class.attributes.key?(fallback) ? fallback : nil
     end
 
     def resolve_descendant_values(instance, path)
@@ -392,13 +453,14 @@ module Metaschema
     end
 
     def get_child(instance, sym)
-      return nil unless instance.respond_to?(sym)
+      return nil unless instance.class.attributes.key?(sym)
 
-      instance.send(sym)
+      instance.public_send(sym)
     end
 
     def using_default?(instance, attr_name)
-      instance.respond_to?(:using_default?) && instance.using_default?(attr_name)
+      instance.class.method_defined?(:using_default?) &&
+        instance.using_default?(attr_name)
     rescue NoMethodError
       false
     end
@@ -424,7 +486,10 @@ module Metaschema
       return errors unless occurrence_constraints && !occurrence_constraints.empty?
 
       occurrence_constraints.each do |attr_name, constraints|
-        value = instance.respond_to?(attr_name) ? instance.send(attr_name) : nil
+        value = if instance.is_a?(Lutaml::Model::Serializable) &&
+            instance.class.attributes.key?(attr_name)
+                  instance.public_send(attr_name)
+                end
         count = case value
                 when nil then 0
                 when Array then value.length

@@ -311,6 +311,14 @@ module Metaschema
                 collapse_scalar(super)
               end
 
+              def metaschema_constraints
+                nil
+              end
+
+              def metaschema_flag_constraints
+                {}
+              end
+
               private
 
               def scalar_content?(doc)
@@ -329,6 +337,17 @@ module Metaschema
                 value = value.first if value.is_a?(::Array) && value.length == 1
                 value.is_a?(::Array) ? result : value
               end
+            end
+
+            def validate_constraints
+              validator = Metaschema::ConstraintValidator.new
+              errors = validator.validate(self, self.class.metaschema_constraints)
+              errors.concat(
+                validator.validate_flag_constraints(
+                  self, self.class.metaschema_flag_constraints,
+                ),
+              )
+              errors
             end
           end
       RUBY
@@ -900,21 +919,40 @@ module Metaschema
     end
 
     def emit_constraint_methods(klass)
-      constraints = klass.instance_variable_get(:@metaschema_constraints)
-      return [] unless constraints
+      return [] unless klass.singleton_class
+        .method_defined?(:metaschema_constraints)
+
+      constraints = klass.metaschema_constraints
+      flag_constraints = {}
+      if klass.singleton_class.method_defined?(:metaschema_flag_constraints)
+        flag_constraints = klass.metaschema_flag_constraints
+      end
+      has_flags = !flag_constraints.empty?
+      return [] if constraints.nil? && !has_flags
 
       lines = []
-      lines << ""
-      lines << "    def self.metaschema_constraints"
-      lines << "      @metaschema_constraints"
-      lines << "    end"
-      lines << ""
-      lines << "    def validate_constraints"
-      lines << "      validator = Metaschema::ConstraintValidator.new"
-      lines << "      validator.validate(self, self.class.metaschema_constraints)"
-      lines << "    end"
-
+      if constraints
+        lines << ""
+        lines << "    def self.metaschema_constraints"
+        lines << "      @metaschema_constraints ||= #{constraint_source(constraints)}"
+        lines << "    end"
+      end
+      if has_flags
+        lines << ""
+        lines << "    def self.metaschema_flag_constraints"
+        lines << "      @metaschema_flag_constraints ||= {"
+        flag_constraints.each do |name, constraint|
+          lines << "        #{name.inspect} => #{constraint_source(constraint)},"
+        end
+        lines << "      }"
+        lines << "    end"
+      end
       lines
+    end
+
+    def constraint_source(constraint)
+      type_name = constraint.class.name.split("::").last
+      "Metaschema::#{type_name}.from_xml(#{constraint.to_xml.inspect})"
     end
 
     def emit_occurrence_validation(klass)

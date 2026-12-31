@@ -2,6 +2,11 @@
 
 module Metaschema
   class Root < Lutaml::Model::Serializable
+    # Parses a Metaschema XML document from a filesystem path.
+    def self.from_file(path)
+      from_xml(File.read(path))
+    end
+
     attribute :abstract, :string, default: -> { "no" }
     attribute :schema_name, MarkupLineDatatype
     attribute :schema_version, SchemaVersion

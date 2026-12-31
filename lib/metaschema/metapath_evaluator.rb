@@ -28,6 +28,8 @@ module Metaschema
   class MetapathEvaluator
     OSCAL_NS = "http://csrc.nist.gov/ns/oscal"
 
+    MAX_PREDICATE_DEPTH = 64
+
     attr_reader :context
 
     def initialize(context)
@@ -191,26 +193,32 @@ module Metaschema
 
     # ── Predicate Evaluation ──────────────────────────────────────────
 
-    def evaluate_predicate(item, predicate)
+    def evaluate_predicate(item, predicate, depth = 0)
       return true unless predicate
+      return false if depth > MAX_PREDICATE_DEPTH
 
       # Handle "and" operators (simple split)
       if predicate.include?(" and ")
-        parts = split_logical(predicate, " and ")
-        return parts.all? { |p| evaluate_single_predicate(item, p.strip) }
+        parts = split_logical(predicate, "and")
+        return parts.all? do |part|
+          evaluate_single_predicate(item, part.strip, depth + 1)
+        end
       end
 
       # Handle "or" operators
       if predicate.include?(" or ")
-        parts = split_logical(predicate, " or ")
-        return parts.any? { |p| evaluate_single_predicate(item, p.strip) }
+        parts = split_logical(predicate, "or")
+        return parts.any? do |part|
+          evaluate_single_predicate(item, part.strip, depth + 1)
+        end
       end
 
-      evaluate_single_predicate(item, predicate)
+      evaluate_single_predicate(item, predicate, depth)
     end
 
-    def evaluate_single_predicate(item, pred)
+    def evaluate_single_predicate(item, pred, depth = 0)
       pred = pred.strip
+      return false if depth > MAX_PREDICATE_DEPTH
 
       # @attr='value' — simple attribute equals
       if (m = pred.match(/\A@([\w-]+)\s*=\s*'([^']+)'\z/))
@@ -240,8 +248,10 @@ module Metaschema
 
       # Combining functions with @attr='val' using 'and'
       if pred.include?(" and ")
-        parts = split_logical(pred, " and ")
-        return parts.all? { |p| evaluate_single_predicate(item, p.strip) }
+        parts = split_logical(pred, "and")
+        return parts.all? do |part|
+          evaluate_single_predicate(item, part.strip, depth + 1)
+        end
       end
 
       false
@@ -253,18 +263,18 @@ module Metaschema
       return instance unless instance.is_a?(Lutaml::Model::Serializable)
 
       sym = attr_name.gsub("-", "_").to_sym
-      return instance.send(sym) if instance.respond_to?(sym)
+      return nil unless instance.class.attributes.key?(sym)
 
-      nil
+      instance.public_send(sym)
     end
 
     def get_children(instance, child_name)
       return [] unless instance.is_a?(Lutaml::Model::Serializable)
 
       sym = child_name.gsub("-", "_").to_sym
-      return [] unless instance.respond_to?(sym)
+      return [] unless instance.class.attributes.key?(sym)
 
-      child = instance.send(sym)
+      child = instance.public_send(sym)
       case child
       when Array then child
       when nil then []
@@ -279,7 +289,7 @@ module Metaschema
       sym = name.gsub("-", "_").to_sym
 
       instance.class.attributes.each_key do |attr_name|
-        value = instance.send(attr_name)
+        value = instance.public_send(attr_name)
         next if value.nil?
 
         items = value.is_a?(Array) ? value : [value]
@@ -299,7 +309,7 @@ module Metaschema
 
     def extract_value(item)
       return item unless item.is_a?(Lutaml::Model::Serializable)
-      return item.content if item.respond_to?(:content) && item.content
+      return item.content if item.class.attributes.key?(:content) && item.content
 
       item
     end
