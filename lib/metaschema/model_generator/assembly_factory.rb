@@ -43,7 +43,10 @@ module Metaschema
           add_json_root_handling(klass, root_name)
         end
 
-        @g.apply_constraint_validation(klass, ad.constraint)
+        @g.apply_constraint_validation(
+          klass, ad.constraint,
+          @g.flag_constraint_map(ad.define_flag, ad.flag)
+        )
         klass.instance_variable_set(:@populated, true)
       ensure
         @g.current_assembly_name = nil

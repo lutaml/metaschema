@@ -37,6 +37,18 @@ Layout/LineLength:
     - 'spec/metaschema_spec.rb'
     - 'spec/model_generator_spec.rb'
     - 'spec/ruby_source_emitter_spec.rb'
+    - 'bin/pipeline_metrics.rb'
+    - 'bin/rust_lane_check.rb'
+    - 'lib/metaschema/definition_index.rb'
+    - 'lib/metaschema/lml_model_exporter.rb'
+    - 'lib/metaschema/xsd_schema_generator.rb'
+    - 'spec/constraint_validator_spec.rb'
+    - 'spec/json_schema_generator_spec.rb'
+    - 'spec/lml_model_exporter_spec.rb'
+    - 'spec/pipeline_end_to_end_spec.rb'
+    - 'spec/rust_lane_integration_spec.rb'
+    - 'spec/support/json_schema_validator.rb'
+    - 'spec/xsd_schema_generator_spec.rb'
 
 # Offense count: 2
 # Configuration parameters: IgnoreLiteralBranches, IgnoreConstantBranches, IgnoreDuplicateElseBranch.
@@ -72,6 +84,18 @@ Metrics/AbcSize:
     - 'lib/metaschema/model_generator/services/field_serializer.rb'
     - 'lib/metaschema/ruby_source_emitter.rb'
     - 'lib/metaschema/type_mapper.rb'
+    - 'bin/pipeline_metrics.rb'
+    - 'bin/rust_lane_check.rb'
+    - 'lib/metaschema/definition_index.rb'
+    - 'lib/metaschema/lml_model_exporter.rb'
+    - 'lib/metaschema/xsd_schema_generator.rb'
+    - 'spec/constraint_validator_spec.rb'
+    - 'spec/json_schema_generator_spec.rb'
+    - 'spec/lml_model_exporter_spec.rb'
+    - 'spec/pipeline_end_to_end_spec.rb'
+    - 'spec/rust_lane_integration_spec.rb'
+    - 'spec/support/json_schema_validator.rb'
+    - 'spec/xsd_schema_generator_spec.rb'
 
 # Offense count: 11
 # Configuration parameters: CountComments, CountAsOne, AllowedMethods, AllowedPatterns, inherit_mode.
@@ -92,6 +116,18 @@ Metrics/CyclomaticComplexity:
     - 'lib/metaschema/model_generator/field_factory.rb'
     - 'lib/metaschema/model_generator/services/field_deserializer.rb'
     - 'lib/metaschema/ruby_source_emitter.rb'
+    - 'bin/pipeline_metrics.rb'
+    - 'bin/rust_lane_check.rb'
+    - 'lib/metaschema/definition_index.rb'
+    - 'lib/metaschema/lml_model_exporter.rb'
+    - 'lib/metaschema/xsd_schema_generator.rb'
+    - 'spec/constraint_validator_spec.rb'
+    - 'spec/json_schema_generator_spec.rb'
+    - 'spec/lml_model_exporter_spec.rb'
+    - 'spec/pipeline_end_to_end_spec.rb'
+    - 'spec/rust_lane_integration_spec.rb'
+    - 'spec/support/json_schema_validator.rb'
+    - 'spec/xsd_schema_generator_spec.rb'
 
 # Offense count: 104
 # Configuration parameters: CountComments, CountAsOne, AllowedMethods, AllowedPatterns.
@@ -116,6 +152,18 @@ Metrics/PerceivedComplexity:
     - 'lib/metaschema/model_generator/field_factory.rb'
     - 'lib/metaschema/model_generator/services/field_deserializer.rb'
     - 'lib/metaschema/ruby_source_emitter.rb'
+    - 'bin/pipeline_metrics.rb'
+    - 'bin/rust_lane_check.rb'
+    - 'lib/metaschema/definition_index.rb'
+    - 'lib/metaschema/lml_model_exporter.rb'
+    - 'lib/metaschema/xsd_schema_generator.rb'
+    - 'spec/constraint_validator_spec.rb'
+    - 'spec/json_schema_generator_spec.rb'
+    - 'spec/lml_model_exporter_spec.rb'
+    - 'spec/pipeline_end_to_end_spec.rb'
+    - 'spec/rust_lane_integration_spec.rb'
+    - 'spec/support/json_schema_validator.rb'
+    - 'spec/xsd_schema_generator_spec.rb'
 
 # Offense count: 20
 # Configuration parameters: MinNameLength, AllowNamesEndingInNumbers, AllowedNames, ForbiddenNames.
@@ -135,6 +183,8 @@ RSpec/DescribeMethod:
 # Configuration parameters: CountAsOne.
 RSpec/ExampleLength:
   Max: 20
+  Exclude:
+    - 'spec/pipeline_end_to_end_spec.rb'
 
 # Offense count: 1
 RSpec/MultipleDescribes:
@@ -144,6 +194,12 @@ RSpec/MultipleDescribes:
 # Offense count: 13
 RSpec/MultipleExpectations:
   Max: 2
+  Exclude:
+    - 'spec/json_schema_generator_spec.rb'
+    - 'spec/lml_model_exporter_spec.rb'
+    - 'spec/pipeline_end_to_end_spec.rb'
+    - 'spec/rust_lane_integration_spec.rb'
+    - 'spec/xsd_schema_generator_spec.rb'
 
 # Offense count: 4
 # Configuration parameters: AllowSubject.
@@ -175,6 +231,10 @@ RSpec/SpecFilePathFormat:
     - 'spec/model_generator_spec.rb'
     - 'spec/ruby_source_emitter_spec.rb'
     - 'spec/type_mapper_spec.rb'
+    - 'spec/constraint_validator_spec.rb'
+    - 'spec/json_schema_generator_spec.rb'
+    - 'spec/lml_model_exporter_spec.rb'
+    - 'spec/xsd_schema_generator_spec.rb'
 
 # Offense count: 1
 Style/DocumentDynamicEvalDefinition:

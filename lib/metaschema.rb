@@ -101,10 +101,13 @@ module Metaschema
   autoload :ShortName, "metaschema/short_name"
   autoload :AugmentType, "metaschema/augment_type"
   autoload :ConstraintValidator, "metaschema/constraint_validator"
+  autoload :DefinitionIndex, "metaschema/definition_index"
   autoload :JsonSchemaGenerator, "metaschema/json_schema_generator"
+  autoload :LmlModelExporter, "metaschema/lml_model_exporter"
   autoload :MarkdownDocGenerator, "metaschema/markdown_doc_generator"
   autoload :MetapathEvaluator, "metaschema/metapath_evaluator"
   autoload :ModelGenerator, "metaschema/model_generator"
   autoload :RubySourceEmitter, "metaschema/ruby_source_emitter"
   autoload :TypeMapper, "metaschema/type_mapper"
+  autoload :XsdSchemaGenerator, "metaschema/xsd_schema_generator"
 end

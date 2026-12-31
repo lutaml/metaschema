@@ -42,7 +42,10 @@ module Metaschema
 
         self.class.install_scalar_methods(klass)
 
-        @g.apply_constraint_validation(klass, fd.constraint)
+        @g.apply_constraint_validation(
+          klass, fd.constraint,
+          @g.flag_constraint_map(fd.define_flag, fd.flag)
+        )
       end
 
       class << self

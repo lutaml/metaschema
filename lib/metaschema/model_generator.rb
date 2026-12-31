@@ -136,18 +136,45 @@ split: false)
 
     # ── Constraint Validation Integration ──────────────────────────────
 
-    def apply_constraint_validation(klass, constraint_def)
-      return unless constraint_def
-
-      klass.instance_variable_set(:@metaschema_constraints, constraint_def)
+    def apply_constraint_validation(klass, constraint_def,
+                                    flag_constraints = {})
       klass.define_singleton_method(:metaschema_constraints) do
-        @metaschema_constraints
+        constraint_def
+      end
+      klass.define_singleton_method(:metaschema_flag_constraints) do
+        flag_constraints
       end
 
       klass.define_method(:validate_constraints) do
         validator = ConstraintValidator.new
-        validator.validate(self, self.class.metaschema_constraints)
+        errors = validator.validate(self, self.class.metaschema_constraints)
+        errors.concat(
+          validator.validate_flag_constraints(
+            self, self.class.metaschema_flag_constraints
+          ),
+        )
+        errors
       end
+    end
+
+    # Collects the constraints attached to a definition's own flags, keyed
+    # by the flag's effective wire name.
+    def flag_constraint_map(inline_flags, flag_references)
+      map = {}
+      Array(inline_flags).each do |flag|
+        next unless flag.name && flag.constraint
+
+        map[flag.name] = flag.constraint
+      end
+      Array(flag_references).each do |reference|
+        definition = @flag_defs[reference.ref]
+        next unless definition&.constraint
+
+        name = reference.use_name&.content || definition.use_name&.content ||
+          reference.ref
+        map[name] = definition.constraint
+      end
+      map
     end
 
     private
