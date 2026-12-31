@@ -1,0 +1,316 @@
+= Metaschema/OSCAL End-to-End Pipeline
+
+This guide documents the supported pipeline in the `metaschema` gem, from a
+Metaschema module to executable models, portable schemas, generated code, and
+validation. It also states the boundaries of each stage plainly.
+
+== Pipeline overview
+
+[cols="1,3"]
+|===
+| Stage | Entry point
+
+| Parse and round-trip Metaschema XML
+| `Metaschema::Root.from_file` / `Metaschema::Root.from_xml`, `#to_xml`
+
+| Resolve imported modules
+| `Metaschema::DefinitionIndex.resolve(metaschema, base_path:)`
+
+| Generate Ruby/LutaML classes
+| `Metaschema::ModelGenerator.generate_from_file`
+
+| Emit standalone Ruby source
+| `Metaschema::ModelGenerator.to_ruby_source(path, module_name:)`
+
+| Export an LML model bundle
+| `Metaschema::LmlModelExporter.export_from_file(path)`
+
+| Generate XML Schema (XSD 1.0)
+| `Metaschema::XsdSchemaGenerator.generate_from_file(path)`
+
+| Generate JSON Schema (draft-07)
+| `Metaschema::JsonSchemaGenerator.generate_from_file(path)`
+
+| Validate a model instance
+| generated `#validate_constraints`, `#validate_occurrences`,
+  `Metaschema::ConstraintValidator.validate_tree(instance)`
+
+| Validate an XML instance
+| `Nokogiri::XML::Schema(xsd).validate(Nokogiri::XML(xml))`
+
+| Validate a JSON instance
+| any draft-07 validator against the generated schema
+|===
+
+== Quick start
+
+All commands below are reproducible from a checkout of this repository with
+its development bundle installed.
+
+[source,sh]
+----
+bundle exec rspec spec/xsd_schema_generator_spec.rb \
+  spec/json_schema_generator_spec.rb \
+  spec/lml_model_exporter_spec.rb \
+  spec/constraint_validator_spec.rb \
+  spec/pipeline_end_to_end_spec.rb
+
+bundle exec ruby bin/pipeline_metrics.rb
+----
+
+The metrics script defaults to the vendored OSCAL catalog metaschema and the
+`abc-simple_catalog.xml` instance. Pass `--json` for machine-readable output.
+
+== Stage by stage
+
+=== Parse and round-trip Metaschema XML
+
+[source,ruby]
+----
+ms = Metaschema::Root.from_file("oscal_catalog_metaschema.xml")
+ms.schema_name       # => "OSCAL Control Catalog Model"
+ms.schema_version    # => "1.2.1"
+ms.to_xml(pretty: true, declaration: true, encoding: "utf-8")
+----
+
+The parsed model preserves the definition tree, constraints, inline
+definitions, markup prose (`MarkupLineDatatype` / `MarkupMultilineDatatype`)
+and XML element order.
+
+=== Resolve imports
+
+`DefinitionIndex` resolves `import/@href` recursively relative to each module's
+directory. A module's own top-level definitions take precedence over imported
+definitions, and a direct import takes precedence over a transitive one.
+`ModelGenerator` resolves imports independently; `DefinitionIndex` is the
+shared resolver used by the schema generators and the LML exporter.
+
+=== Generate Ruby/LutaML classes
+
+[source,ruby]
+----
+classes = Metaschema::ModelGenerator.generate_from_file(
+  "oscal_catalog_metaschema.xml"
+)
+catalog = classes["Assembly_catalog"]
+instance = catalog.from_xml(File.read("abc-simple_catalog.xml"))
+catalog.to_json(instance)
+----
+
+Every generated class answers `validate_constraints` and `validate_occurrences`.
+Assembly and field constraints are attached from the Metaschema module; flag
+constraints (inline and referenced) are attached to the class that carries the
+flag.
+
+=== Emit standalone Ruby source
+
+[source,ruby]
+----
+source = Metaschema::ModelGenerator.to_ruby_source(
+  "oscal_catalog_metaschema.xml", module_name: "Oscal::V1_2_1"
+).values.first
+File.write("oscal.rb", source)
+----
+
+Emitted source declares attributes, XML and key-value mappings, scalar-field
+behaviour on the module's `Base`, and constraint accessors. Constraint
+definitions are embedded as XML literals and re-parsed through the Metaschema
+model classes, so emitted classes carry the same `validate_constraints`
+behaviour as dynamic classes.
+
+=== Export an LML model bundle
+
+[source,ruby]
+----
+exporter = Metaschema::LmlModelExporter.export_from_file(
+  "oscal_catalog_metaschema.xml"
+)
+exporter.checksum                 # sha256:...
+exporter.to_json                  # LML bundle JSON
+exporter.verify_materialization   # import + re-export checksum gate
+----
+
+`LmlModelExporter` uses the framework exporter (`Lutaml::Model::Lml`) to build
+a version-1 LML bundle of version-2 model documents. Dynamic generated classes
+have no Ruby constant names, so the exporter supplies a stable name table and
+resolver rather than evaluating generated source. The bundle is the neutral
+artifact intended for cross-runtime consumption.
+
+=== Generate XSD
+
+[source,ruby]
+----
+xsd = Metaschema::XsdSchemaGenerator.generate_from_file(
+  "oscal_catalog_metaschema.xml"
+)
+schema = Nokogiri::XML::Schema(xsd)
+schema.validate(Nokogiri::XML(File.read("abc-simple_catalog.xml"))) # => []
+----
+
+The generated schema is self-contained: it declares the built-in Metaschema
+datatypes with their pattern restrictions, the markup-line and markup-multiline
+mixed-content types, a named complex type per global assembly
+(`<short-name>-<name>-ASSEMBLY`) and a named simple type or complex type per
+global field (`<short-name>-<name>-FIELD`). Inline definitions are emitted
+anonymously in place, using the effective XML name (`use-name` when present).
+The root element names and named types agree with the upstream non-normative
+target XSDs for the compared schema-generation fixtures, and the generated
+OSCAL catalog XSD validates all five vendored catalog instances (`abc-simple`,
+`busy`, `abc-full`, `abc-crazy`, `xyz-tiny`) with zero errors. The OSCAL
+complete module generates a compilable schema with all eight root elements
+(`catalog`, `profile`, `component-definition`, `system-security-plan`,
+`assessment-plan`, `assessment-results`, `plan-of-action-and-milestones`,
+`mapping-collection`).
+
+Supported XSD facets:
+
+* datatype restrictions (patterns for date, date-time, durations, uuid, token,
+  uri, ip addresses, string trimming, and numeric bounds);
+* `allowed-values` enumerations and `matches` regex patterns that target the
+  definition itself (`.`) and are expressible in XML Schema regex syntax;
+* required/default attributes for flags;
+* `min-occurs` / `max-occurs` element cardinality, `choice`, `choice-group`,
+  `group-as/@in-xml="GROUPED"` wrappers, and `in-xml="UNWRAPPED"` markup
+  content references;
+* self-targeted `matches/@datatype` restrictions.
+
+Not emitted as XSD identity constraints: `index`, `is-unique`,
+`index-has-key`, `expect`, and assembly-level constraints with complex
+Metapath targets. Those live in the model validator; see the validation
+section.
+
+=== Generate JSON Schema
+
+[source,ruby]
+----
+schema = Metaschema::JsonSchemaGenerator.generate_from_file(
+  "oscal_catalog_metaschema.xml"
+)
+----
+
+The generator emits draft-07 JSON Schema with `definitions` and one property
+per root assembly (multiple root modules require exactly one root property).
+Imports are resolved so a modular module yields a closed schema. Inline
+definitions are embedded in place, avoiding collisions between same-named local
+definitions.
+
+Supported JSON Schema behaviour:
+
+* datatype types, patterns and formats aligned with the Metaschema datatype
+  JSON Schema;
+* `allowed-values` enumerations honoring `allow-other="yes"`; enum values are
+  coerced to JSON numbers or booleans for numeric/boolean schemas;
+* self-targeted `matches/@regex` patterns and `matches/@datatype` restrictions;
+* `ARRAY` groups with `minItems`/`maxItems` from `min-occurs`/`max-occurs`,
+  `SINGLETON_OR_ARRAY` groups as `anyOf` (scalar branch, array branch with
+  `minItems` 2 per the Metaschema rule that a single value is never an array),
+  `BY_KEY` groups as dynamic objects, and collapsible field values;
+* flag-derived value keys (`json-value-key`, `json-value-key-flag`) and
+  `use-name` property names.
+
+Cross-instance constraints (`expect`, `index`, `is-unique`, `index-has-key`,
+`has-cardinality`) and assembly-level targeted constraints have no draft-07
+equivalent and are not emitted.
+
+=== Validation and round-trip
+
+* XML validation uses the generated XSD with `Nokogiri::XML::Schema` (libxml2).
+* JSON validation uses any draft-07 validator. `spec/support/json_schema_validator.rb`
+  is a test-only validator covering the emitted subset; it asserts URI formats
+  as well as patterns so upstream URI FAIL fixtures are rejected.
+* Model validation runs `ConstraintValidator.validate_tree` over generated
+  instances: `allowed-values`, `matches`, `has-cardinality`, and `is-unique`
+  are implemented, including flag constraints. The `MetapathEvaluator`
+  evaluates the common OSCAL target expressions (child, descendant, attribute,
+  predicate filters, `and`/`or`, `has-oscal-namespace`, `starts-with`).
+* Model JSON and YAML round-trips are checked for stability through the
+  generated classes. The model's JSON/YAML representation is the LutaML model
+  shape, not the Metaschema canonical JSON shape: for example, optional
+  collections can serialize as empty arrays and markup fields carry structured
+  content. Use the generated JSON Schema against Metaschema-shaped documents
+  and use the model round-trip for model stability.
+
+== Compatibility matrix
+
+[cols="2,2,4"]
+|===
+| Runtime / artifact | Status | Evidence and boundary
+
+| Ruby gem (dynamic classes, emitted source, XSD, JSON Schema, LML export)
+| Tested in this repository
+| `spec/*_spec.rb` including the upstream Metaschema schema-generation
+  PASS/FAIL fixtures and the vendored OSCAL catalog.
+
+| LML bundle import and materialization round-trip (Ruby)
+| Tested in this repository
+| `LmlModelExporter#import_bundle` and `#verify_materialization` produce the
+  same checksum.
+
+| Rust (`lutaml-rs` CLI, optional)
+| Exercised when `LUTAML_RS_BIN` is set
+| `bin/rust_lane_check.rb` feeds an exported LML bundle to `lutaml-rs
+  generate` and `lutaml-rs check`. Generated models whose JSON mappings carry
+  serialization hooks (scalar-field collapse, SOA, root wrapping) are refused
+  by the lutaml-rs generator with `UnsupportedMapping ... has serialization
+  hooks`; this applies to field-bearing modules such as allowed-values and the
+  OSCAL catalog. Hook-free generated models (for example the flag-only
+  `flag-basic` fixture) generate and verify successfully. See
+  `spec/rust_lane_integration_spec.rb`, skipped unless `LUTAML_RS_BIN` is set.
+
+| Rust (bundled `lutaml-rs` native extension via `Lutaml::Native`)
+| Probed; generated classes ineligible
+| The gem's native KV plan lane refuses generated classes with a named reason
+  (`model ... is not eligible for the compiled key-value lane`, or anonymous
+  class for dynamic generation). `Lutaml::Native.plan_path_compatible?` is
+  true; no generated Metaschema module was found eligible.
+
+| Python (`lutaml-py`) and TypeScript (`lutaml-ts`)
+| Bundle contract only, not executed here
+| The LML bundle JSON is the shared portable-v2 artifact. `lutaml-py` exposes
+  `PortableBundle.load` and model generators; `lutaml-ts` validates bundles;
+  neither runtime is installed in this repository's CI, so no pass is claimed.
+
+| Linux/macOS CI
+| Ruby RSpec suite
+| See `.github/workflows`.
+|===
+
+== Supported Metaschema feature matrix
+
+[cols="2,1,3"]
+|===
+| Feature | Status | Notes
+
+| Global assemblies, fields, flags | Supported | XML/JSON/YAML mappings, XSD, JSON Schema
+| Inline definitions | Supported | Scoped classes; anonymous XSD types; inline JSON Schema
+| Imports | Supported | Recursive resolution with precedence
+| `choice`, `choice-group` | Partial | Flattened in JSON Schema; `choice` emitted in XSD
+| `group-as` (ARRAY, SINGLETON_OR_ARRAY, BY_KEY) | Supported | Occurrence bounds applied
+| `json-value-key`, `json-value-key-flag` | Supported | Model generator, XSD (attributes), JSON Schema
+| Markup-line / markup-multiline | Partial | XML mixed content preserved; XSD markup types emitted; JSON/YAML model form is not Markdown
+| `allowed-values`, `matches` | Partial | Self-targeted in XSD/JSON Schema; `ConstraintValidator` covers flag/field values and simple targets
+| `has-cardinality`, `is-unique` | Partial | `ConstraintValidator`; not XSD/JSON Schema
+| `expect`, `index`, `index-has-key` | Not implemented | Parsed and preserved; validators are stubs
+| `augment` | Partial | `ModelGenerator` applies docs/flags; schema generators resolve imports only
+| Multi-root modules | Supported | JSON Schema requires one root property; XSD emits one root element per root
+|===
+
+== Known gaps
+
+* Applicable-set union for `allowed-values`: Metaschema combines multiple
+  `allowed-values` constraints that target the same node across enclosing
+  contexts (for example OSCAL property-name constraints). `ConstraintValidator`
+  evaluates each constraint independently, so OSCAL catalog validation can
+  report context-dependent false positives for property/link/part names. The
+  upstream `allowed-values-basic` fixtures validate cleanly.
+* `expect`, `index`, and `index-has-key` constraint evaluation is not
+  implemented; they are parsed and retained.
+* XSD identity constraints (`xs:key`, `xs:unique`, `xs:keyref`) are not emitted.
+* Generated model XML output preserves model content but nested classes do not
+  declare the Metaschema target namespace, so serialized nested elements can
+  carry `xmlns=""`. Upstream XML instances validate against the generated XSD;
+  model XML serialization is for model round-trip fidelity, not as a substitute
+  for generating canonical OSCAL XML.
+* Markup prose does not map to/from CommonMark in JSON/YAML yet (see README).
+* Full metaschema-java/Schematron parity is not claimed; see
+  `docs/migration-guide.adoc`.

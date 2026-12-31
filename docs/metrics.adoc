@@ -1,0 +1,141 @@
+= Metaschema Pipeline Metrics
+
+These numbers are produced by `bin/pipeline_metrics.rb`. Re-run the script in
+your environment; timing values are machine- and load-dependent and are
+recorded here only as a reproducible baseline.
+
+== Command
+
+[source,sh]
+----
+bundle exec ruby bin/pipeline_metrics.rb
+bundle exec ruby bin/pipeline_metrics.rb --json
+----
+
+Defaults:
+
+* Metaschema: `spec/fixtures/oscal/src/metaschema/oscal_catalog_metaschema.xml`
+* Instance: `spec/fixtures/oscal/src/specifications/profile-resolution/requirement-tests/catalogs/abc-simple_catalog.xml`
+
+== Measured baseline
+
+Measured on `ruby 4.0.7` (`arm64-darwin23`), metaschema 0.2.11,
+lutaml 0.12.74.
+Timings were taken on a heavily loaded shared host, so absolute
+milliseconds are much higher than an idle machine; counts, byte sizes,
+checksums and pass/fail booleans are deterministic.
+
+[cols="2,3"]
+|===
+| Metric | Value
+| `metaschema_parse_ms` | `5218.19`
+| `schema_name` | `OSCAL Control Catalog Model`
+| `schema_version` | `1.2.1`
+| `metaschema_roundtrip_ms` | `1670.3`
+| `metaschema_roundtrip_bytes` | `25057`
+| `model_generate_ms` | `5283.91`
+| `generated_assemblies` | `19`
+| `generated_fields` | `17`
+| `generated_classes` | `36`
+| `ruby_source_emit_ms` | `11372.0`
+| `ruby_source_bytes` | `145556`
+| `ruby_source_class_count` | `53`
+| `ruby_source_parse_ok` | `true`
+| `lml_export_ms` | `28130.77`
+| `lml_models` | `69`
+| `lml_roots` | `Catalog@default`
+| `lml_bundle_bytes` | `269653`
+| `lml_checksum` | `sha256:0d16f70f01d14e709aee834fa42a4f1e9573ad5f555ea78b38f6ba7200efd05d`
+| `lml_materialization_roundtrip_ok` | `true`
+| `xsd_generate_ms` | `3247.6`
+| `xsd_bytes` | `50704`
+| `xsd_compile_ms` | `1.79`
+| `json_schema_generate_ms` | `5869.23`
+| `json_schema_definitions` | `34`
+| `json_schema_bytes` | `33012`
+| `xsd_validate_source_ms` | `0.76`
+| `xsd_source_validation_errors` | `0`
+| `instance_from_xml_ms` | `841.72`
+| `instance_to_xml_ms` | `29.7`
+| `instance_to_xml_bytes` | `3545`
+| `instance_xml_roundtrip_ok` | `true`
+| `instance_to_json_ms` | `1007.59`
+| `instance_json_bytes` | `3207`
+| `instance_from_json_ms` | `700.39`
+| `instance_json_roundtrip_stable` | `true`
+| `instance_to_yaml_ms` | `1635.17`
+| `instance_yaml_bytes` | `4352`
+| `instance_from_yaml_ms` | `802.51`
+| `instance_yaml_roundtrip_stable` | `true`
+| `xsd_validate_model_xml_ms` | `0.15`
+| `xsd_model_xml_validation_errors` | `1`
+| `xsd_model_xml_validation_messages` | `5:0: ERROR: Element 'metadata': This element is not expected. Expected is ( {http://csrc.nist.gov/ns/oscal/1.0}metadata ).`
+|===
+
+The upstream `abc-simple_catalog.xml` instance validates against the
+generated OSCAL catalog XSD with zero errors (`xsd_source_validation_errors`).
+The generated model's own XML serialization (`instance_to_xml_bytes`)
+produces one namespace-qualification error (`<metadata xmlns="">`);
+this is the documented model-XML boundary in
+`docs/metaschema-pipeline.adoc`.
+
+== Fixture suite coverage
+
+* XSD generation validates the upstream XML PASS fixtures and rejects the
+  upstream XML FAIL fixtures (`spec/xsd_schema_generator_spec.rb`).
+  Five vendored OSCAL catalog instances also validate with zero errors against
+  the generated OSCAL catalog XSD.
+* JSON Schema generation validates 40 upstream Metaschema schema-generation
+  PASS/FAIL JSON fixture pairs (`spec/json_schema_generator_spec.rb`); one
+  additional upstream pair is stale relative to its own metaschema and is
+  listed with its reason in the spec.
+* LML bundle export/materialization round-trips with identical checksums
+  (`spec/lml_model_exporter_spec.rb`, `spec/pipeline_end_to_end_spec.rb`).
+* OSCAL catalog models round-trip XML, JSON, and YAML stably for the
+  `abc-simple_catalog.xml` instance (`spec/pipeline_end_to_end_spec.rb`).
+
+== Rust lane
+
+The Rust lane consumes the exported LML bundle with the external `lutaml-rs`
+CLI:
+
+[source,sh]
+----
+bundle exec ruby -Ilib -rmetaschema -e '
+  print Metaschema::LmlModelExporter.export_from_file(
+    "spec/fixtures/metaschema/test-suite/schema-generation/flag/flag-basic_metaschema.xml"
+  ).to_json
+' > /tmp/flag-basic.lml.json
+
+bundle exec ruby bin/rust_lane_check.rb /tmp/flag-basic.lml.json \
+  --lutaml-rs /path/to/lutaml-rs
+LUTAML_RS_BIN=/path/to/lutaml-rs bundle exec rspec spec/rust_lane_integration_spec.rb
+----
+
+Observed with the local `lutaml-rs` CLI (generator `lutaml-rs/0.1.8`,
+`sha256:c262dff32a5506460e0954aea52d78bf85cbed0fa55d3a834dc0cdde3a41f31d`)
+on the hook-free `flag-basic` generated model:
+
+[cols="2,3"]
+|===
+| Value | Result
+
+| Bundle | `flag-basic` LML bundle (1 model, `Parent@default`)
+| `lutaml-rs generate` digest
+| `sha256:f3cd6381e03f9fabd6683e41f1f631de6c63c26a4c581ee8027e077a2f5c0320`
+| `lutaml-rs check` with pinned digest | passed
+| Generated Rust files
+| `mod.rs`, `models.rs`, `json_codecs.rs`, `lml_codecs.rs`,
+  `parg_bindings.rs`, `manifest.json`
+| Generated model struct | `pub struct Parent` in `models.rs`
+|===
+
+Boundary: field-bearing modules such as allowed-values and the OSCAL catalog
+emit JSON serialization hooks in the LML bundle (scalar-field collapse, SOA
+normalization, root wrapping). `lutaml-rs` refuses hooks on a member model
+with `UnsupportedMapping ... has serialization hooks`, so those bundles are
+not accepted by the Rust generator today. The hook names are preserved by the
+bundle and can be consumed by the Ruby LutaML runtime.
+
+The Rust CLI is not vendored in this repository; the RSpec example is skipped
+unless `LUTAML_RS_BIN` points at a `lutaml-rs` executable.

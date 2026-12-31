@@ -16,25 +16,35 @@ model schemas that can be converted into XML and JSON Schemas.
 This library can be used to parse and generate information schemas defined in
 the Metaschema XML format.
 
-This library can also be used to generate XML schemas and JSON Schemas from
-Metaschema XML files.
+This library can also be used to generate XML schemas (XSD) and JSON Schemas
+from Metaschema XML files, generate Ruby/LutaML model classes and standalone
+Ruby source, export LML model bundles for the LutaML runtimes, and validate
+instances against the supported constraint subset.
 
 NOTE: The Metaschema gem is a work in progress and may not yet support all
-features of the Metaschema specification.
-
-NOTE: The Metaschema gem will support the generation of data accessors for
-Metaschema-defined information models in the future.
+features of the Metaschema specification. See
+`docs/metaschema-pipeline.adoc` for the feature matrix and known gaps, and
+`docs/migration-guide.adoc` for interoperability with metaschema-java,
+metaschema-xslt, and oscal-rs.
 
 
 == Features
 
 . Parse, build and round-trip Metaschema XML files
 . Validate Metaschema XML files against the Metaschema XML Schema
-. Generate XML (XSD) and JSON Schemas from Metaschema XML files
+. Generate self-contained XML Schema (XSD 1.0) from Metaschema XML files,
+  including built-in datatype restrictions and markup-line/markup-multiline
+  content models
+. Generate JSON Schema (draft-07) from Metaschema XML files, resolving imports
+  and embedding inline definitions
 . Generate `Lutaml::Model::Serializable` Ruby classes from Metaschema XML
-  definitions, with full XML and JSON round-trip fidelity
-. Validate Metaschema-defined information models against the Metaschema XML
-  Schema
+  definitions, with XML, JSON, and YAML round-trip fidelity
+. Emit standalone Ruby source for the generated classes, including constraint
+  accessors
+. Export a checksummed LML model bundle for the LutaML runtimes
+. Validate generated model instances with `ConstraintValidator`
+  (`allowed-values`, `matches`, `has-cardinality`, and `is-unique`, including
+  flag constraints)
 . Support for SINGLETON_OR_ARRAY field patterns via service object pipeline
   (FieldSerializer / FieldDeserializer)
 . UNWRAPPED XML field handling with delegate mappings
@@ -160,9 +170,71 @@ has more than its value key.
 
 Mapping markup to and from Markdown is follow-up work.
 
-=== Dependencies
+=== End-to-End Pipeline
 
-* `lutaml ~> 0.8.0` — serialization framework
+The gem covers a Metaschema/OSCAL vertical from module XML to executable
+models, schemas, validation, and generated code:
+
+[source,ruby]
+----
+require "metaschema"
+
+metaschema_path = "spec/fixtures/oscal/src/metaschema/oscal_catalog_metaschema.xml"
+
+# Parse a Metaschema module (imports resolve relative to the file)
+ms = Metaschema::Root.from_file(metaschema_path)
+puts ms.to_xml(pretty: true, declaration: true, encoding: "utf-8")
+
+# Generate dynamic Ruby/LutaML classes and standalone Ruby source
+classes = Metaschema::ModelGenerator.generate_from_file(metaschema_path)
+catalog_class = classes["Assembly_catalog"]
+instance = catalog_class.from_xml(
+  File.read("spec/fixtures/oscal/src/specifications/profile-resolution/" \
+            "requirement-tests/catalogs/abc-simple_catalog.xml")
+)
+catalog_class.to_json(instance)
+catalog_class.to_yaml(instance)
+catalog_class.to_xml(instance, pretty: true, declaration: true, encoding: "utf-8")
+
+# Emit standalone Ruby source
+source = Metaschema::ModelGenerator.to_ruby_source(
+  metaschema_path, module_name: "Oscal::V1_2_1"
+).values.first
+
+# Export an LML model bundle for the LutaML runtimes
+exporter = Metaschema::LmlModelExporter.export_from_file(metaschema_path)
+exporter.checksum                 # sha256:...
+exporter.to_json                  # LML bundle JSON
+exporter.verify_materialization   # import + re-export checksum gate
+
+# Generate XSD and JSON Schema
+xsd = Metaschema::XsdSchemaGenerator.generate_from_file(metaschema_path)
+json_schema = Metaschema::JsonSchemaGenerator.generate_from_file(metaschema_path)
+
+# Validate a generated model instance
+instance.validate_constraints
+Metaschema::ConstraintValidator.validate_tree(instance)
+----
+
+Reproducible metrics for this pipeline:
+
+[source,sh]
+----
+bundle exec ruby bin/pipeline_metrics.rb
+bundle exec ruby bin/pipeline_metrics.rb --json
+----
+
+For the XSD generator, JSON Schema generator, compatibility matrix, and
+validation boundaries, see `docs/metaschema-pipeline.adoc`. For migration
+notes from metaschema-java, metaschema-xslt, and oscal-rs, see
+`docs/migration-guide.adoc`. Measured numbers are recorded in
+`docs/metrics.adoc`.
+
+== Dependencies
+
+* `lutaml ~> 0.12.48` — serialization framework and LML exporter
+* `nokogiri` — XML parsing and XSD validation
+* `thor ~> 1.4` — CLI
 * `moxml >= 0.1.15` — XML adapter (uses `namespace_validation_mode=` API)
 
 
