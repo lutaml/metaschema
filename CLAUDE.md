@@ -68,6 +68,7 @@ end
 - `spec/fixtures/metaschema/` - Submoduled NIST Metaschema project containing test schemas
 - `spec/fixtures/metaschema/examples/` - Example Metaschema XML files (e.g., `computer-example.xml`)
 - `spec/fixtures/metaschema/test-suite/schema-generation/` - Feature-specific test cases
+- `spec/fixtures/oscal/` - Vendored snapshot of the OSCAL metaschemas and profile-resolution test catalogs at commit `61507e06` (refresh with `bin/update_oscal_fixture.rb`)
 
 ### Loading a Metaschema File
 

@@ -190,6 +190,16 @@ against every directory here each representing a separate feature.
 Metaschema XML examples that exercises all features of Metaschema. TODO: This
 library needs to run RSpecs against each of these files.
 
+`spec/fixtures/oscal`:: a vendored snapshot of the OSCAL metaschemas and
+profile-resolution test catalogs, pinned to commit
+`61507e06abdb2ae68094d015c2ec3ab8ce48694a` of
+https://github.com/usnistgov/OSCAL[OSCAL]. The upstream repository declares
+nested submodules under `build/` (including `schxslt`, which is hosted on
+codeberg.org) that this library never uses, so vendoring the required files
+keeps recursive CI checkouts deterministic and independent of third-party
+hosts. Run `bin/update_oscal_fixture.rb` to refresh the snapshot from the
+pinned commit, or `bin/update_oscal_fixture.rb --check` to verify it.
+
 
 
 == License
